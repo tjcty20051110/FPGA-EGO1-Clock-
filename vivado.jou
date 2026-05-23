@@ -1,0 +1,17 @@
+#-----------------------------------------------------------
+# Vivado v2017.4 (64-bit)
+# SW Build 2086221 on Fri Dec 15 20:55:39 MST 2017
+# IP Build 2085800 on Fri Dec 15 22:25:07 MST 2017
+# Start of session at: Sun May 24 00:08:22 2026
+# Process ID: 37520
+# Current directory: E:/FPGA/fpga
+# Command line: vivado.exe -gui_launcher_event rodinguilauncherevent39728 E:\FPGA\fpga\fpga.xpr
+# Log file: E:/FPGA/fpga/vivado.log
+# Journal file: E:/FPGA/fpga\vivado.jou
+#-----------------------------------------------------------
+start_gui
+open_project E:/FPGA/fpga/fpga.xpr
+update_compile_order -fileset sources_1
+reset_run synth_1
+launch_runs synth_1 -jobs 12
+wait_on_run synth_1
