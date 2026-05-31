@@ -7,7 +7,7 @@ module stopwatch_ctrl(
     output reg  [3:0] sec_tens, sec_ones,
     output reg  [3:0] ms_tens,  ms_ones,
     output reg  [2:0] state,
-    output reg  [1:0] lap_idx,
+    output reg  [2:0] lap_idx,          // ← 改1：3-bit
     output reg  [3:0] disp_min_tens, disp_min_ones,
     output reg  [3:0] disp_sec_tens, disp_sec_ones,
     output reg  [3:0] disp_ms_tens,  disp_ms_ones
@@ -22,9 +22,9 @@ module stopwatch_ctrl(
 
     reg [31:0] tick_cnt;
     wire       tick_10ms = (tick_cnt == 32'd999_999);
-    reg [1:0]  lap_ptr;
-    reg [1:0]  view_idx;
-    reg [23:0] lap_mem [0:3];
+    reg [2:0]  lap_ptr;                 // 3-bit，可计数 0~6
+    reg [2:0]  view_idx;                // ← 改2：3-bit，支持 0~5 翻页
+    reg [23:0] lap_mem [0:5];           // ← 改3：6 个槽位
     integer    i;
 
     // 100 Hz 滴答 (10 ms 分辨率)
@@ -41,30 +41,23 @@ module stopwatch_ctrl(
         end
     endfunction
 
-    // ================== 新增：位序反转 ==================
-    // 物理 SW7~SW1 映射到逻辑 bit0~bit6
-    // SW7(物理)=1 → 数值+1,  SW6(物理)=1 → 数值+2, ..., SW1(物理)=1 → 数值+64
     wire [6:0] sw_sec = {sw[1], sw[2], sw[3], sw[4], sw[5], sw[6], sw[7]};
-    // ===================================================
 
-    // 主状态机 + 计时器
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state <= ST_IDLE;
             {min_tens,min_ones,sec_tens,sec_ones,ms_tens,ms_ones} <= 24'd0;
             lap_ptr <= 0; view_idx <= 0;
-            for (i=0; i<<4; i=i+1) lap_mem[i] <= 0;
+            for (i=0; i < 6; i=i+1) lap_mem[i] <= 0;   // ← 改4：i < 6，且修正 i<<4 的 bug
         end else begin
             case (state)
                 ST_IDLE: begin
                     {min_tens,min_ones,sec_tens,sec_ones,ms_tens,ms_ones} <= 24'd0;
                     lap_ptr <= 0; view_idx <= 0;
-                    if (btn[2]) begin                 // S2 启动
-                        if (sw[0]) begin              // SW0=1: 倒计时模式
-                            // ================== 修改：用反转后的 sw_sec ==================
+                    if (btn[2]) begin
+                        if (sw[0]) begin
                             {sec_tens, sec_ones} <= bin8_to_bcd({1'b0, sw_sec});
                             {min_tens, min_ones, ms_tens, ms_ones} <= 16'd0;
-                            // ============================================================
                             state <= ST_COUNTDOWN;
                         end else begin
                             state <= ST_RUNNING;
@@ -97,7 +90,7 @@ module stopwatch_ctrl(
                         end
                     end
                     if (btn[0]) state <= ST_STOPPED;
-                    if (btn[4] && lap_ptr < 3) begin
+                    if (btn[4] && lap_ptr < 6) begin           // ← 改5：上限 6 组
                         lap_mem[lap_ptr] <= {min_tens,min_ones,sec_tens,sec_ones,ms_tens,ms_ones};
                         lap_ptr <= lap_ptr + 1;
                     end
@@ -156,8 +149,10 @@ module stopwatch_ctrl(
 
                 ST_LAP_VIEW: begin
                     if (btn[1]) begin
-                        if (view_idx < lap_ptr) view_idx <= view_idx + 1;
-                        else view_idx <= 0;
+                        if (view_idx + 1 < lap_ptr)
+                            view_idx <= view_idx + 1;
+                        else
+                            view_idx <= 0;
                     end
                     if (btn[3]) state <= ST_STOPPED;
                 end

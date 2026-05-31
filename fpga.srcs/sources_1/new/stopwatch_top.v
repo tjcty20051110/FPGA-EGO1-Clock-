@@ -13,7 +13,7 @@ module stopwatch_top(
     wire [3:0] min_tens, min_ones, sec_tens, sec_ones, ms_tens, ms_ones;
     wire [3:0] d_min_tens, d_min_ones, d_sec_tens, d_sec_ones, d_ms_tens, d_ms_ones;
     wire [2:0] state;
-    wire [1:0] lap_idx;
+    wire [2:0] lap_idx;
 
     // °´¼üÏû¶¶
     key_debounce u_key (

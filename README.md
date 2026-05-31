@@ -10,7 +10,7 @@
 |:---|:---|
 | **正计时秒表** | 分辨率 **10 ms**，范围 `00.00.00 ~ 59.59.99`，S2 启动/继续，S0 停止 |
 | **倒计时定时器** | 通过拨码开关 SW6~0 预设 **0~127 秒**（二进制权重），S2 启动，到 0 自动停止 |
-| **跑圈 (Lap)** | 计时中按 **S4** 记录当前时间（最多 4 组），计时结束后按 **S1** 逐条查阅 |
+| **跑圈 (Lap)** | 计时中按 **S4** 记录当前时间（最多 **6 组**），计时结束后按 **S1** 逐条查阅 |
 | **LED 状态指示** | 流水灯（计时中）、全亮（停止）、闪烁（倒计时）、交替亮（结束） |
 | **软复位** | **S3** 退出查看 / 复位清零；硬件 **RESET** 全局复位 |
 
@@ -64,7 +64,7 @@ fpga/
 - 按 **S0** 停止，LED **全亮**；停止后按 **S2** 可继续。
 
 ### 2. 跑圈功能
-- **计时中**按 **S4**，当前时间被记录（最多 4 组），计时不中断。
+- **计时中**按 **S4**，当前时间被记录（最多 **6 组**），计时不中断。
 - **停止后**按 **S1** 进入 **查看跑圈** 模式：数码管左侧显示 `L` + 圈号，右侧显示该圈时间。
 - 再按 **S1** 切换下一条；按 **S3** 退出查看。
 
@@ -96,7 +96,7 @@ module stopwatch_top(
     wire [3:0] min_tens, min_ones, sec_tens, sec_ones, ms_tens, ms_ones;
     wire [3:0] d_min_tens, d_min_ones, d_sec_tens, d_sec_ones, d_ms_tens, d_ms_ones;
     wire [2:0] state;
-    wire [1:0] lap_idx;
+    wire [2:0] lap_idx;
 
     key_debounce u_key (
         .clk       (sys_clk_in),
@@ -156,28 +156,34 @@ module key_debounce(
 );
 
     reg [4:0] btn_d0, btn_d1, btn_stable;
-    reg [19:0] cnt;
+    reg [20:0] cnt;
     reg  busy;
+    reg [4:0] btn_latched;
     wire [4:0] btn_change = btn_d1 ^ btn_stable;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             btn_d0 <= 5'b0; btn_d1 <= 5'b0; btn_stable <= 5'b0;
             cnt <= 0; busy <= 0; btn_pulse <= 5'b0;
+            btn_latched <= 5'b0;
         end else begin
             btn_d0 <= btn_in;
             btn_d1 <= btn_d0;
+
             if (busy) begin
-                if (cnt == 20'd1_000_000) begin // 10 ms @ 100 MHz
+                btn_latched <= btn_latched | btn_d1;
+                if (cnt == 21'd2_000_000) begin
                     busy <= 0;
-                    btn_pulse <= btn_d1 & ~btn_stable;
-                    btn_stable <= btn_d1;
+                    btn_pulse <= btn_latched & ~btn_stable;
+                    btn_stable <= btn_latched;
+                    btn_latched <= 5'b0;
                 end else begin
                     cnt <= cnt + 1'b1;
                 end
             end else if (|btn_change) begin
                 busy <= 1;
                 cnt <= 0;
+                btn_latched <= btn_d1;
             end else begin
                 btn_pulse <= 5'b0;
             end
@@ -199,7 +205,7 @@ module stopwatch_ctrl(
     output reg  [3:0] sec_tens, sec_ones,
     output reg  [3:0] ms_tens,  ms_ones,
     output reg  [2:0] state,
-    output reg  [1:0] lap_idx,
+    output reg  [2:0] lap_idx,
     output reg  [3:0] disp_min_tens, disp_min_ones,
     output reg  [3:0] disp_sec_tens, disp_sec_ones,
     output reg  [3:0] disp_ms_tens,  disp_ms_ones
@@ -214,9 +220,9 @@ module stopwatch_ctrl(
 
     reg [31:0] tick_cnt;
     wire       tick_10ms = (tick_cnt == 32'd999_999);
-    reg [1:0]  lap_ptr;
-    reg [1:0]  view_idx;
-    reg [23:0] lap_mem [0:3];
+    reg [2:0]  lap_ptr;
+    reg [2:0]  view_idx;
+    reg [23:0] lap_mem [0:5];
     integer    i;
 
     always @(posedge clk or negedge rst_n)
@@ -231,7 +237,6 @@ module stopwatch_ctrl(
         end
     endfunction
 
-    // SW7~SW1 位序反转：SW7=1, SW6=2, ..., SW1=64
     wire [6:0] sw_sec = {sw[1], sw[2], sw[3], sw[4], sw[5], sw[6], sw[7]};
 
     always @(posedge clk or negedge rst_n) begin
@@ -239,7 +244,7 @@ module stopwatch_ctrl(
             state <= ST_IDLE;
             {min_tens,min_ones,sec_tens,sec_ones,ms_tens,ms_ones} <= 24'd0;
             lap_ptr <= 0; view_idx <= 0;
-            for (i=0; i<<4; i=i+1) lap_mem[i] <= 0;
+            for (i=0; i < 6; i=i+1) lap_mem[i] <= 0;
         end else begin
             case (state)
                 ST_IDLE: begin
@@ -281,7 +286,7 @@ module stopwatch_ctrl(
                         end
                     end
                     if (btn[0]) state <= ST_STOPPED;
-                    if (btn[4] && lap_ptr < 3) begin
+                    if (btn[4] && lap_ptr < 6) begin
                         lap_mem[lap_ptr] <= {min_tens,min_ones,sec_tens,sec_ones,ms_tens,ms_ones};
                         lap_ptr <= lap_ptr + 1;
                     end
@@ -292,7 +297,8 @@ module stopwatch_ctrl(
                         if (min_tens==0 && min_ones==0 && sec_tens==0 && 
                             sec_ones==0 && ms_tens==0 && ms_ones==0) begin
                             state <= ST_CD_STOP;
-                        end else begin
+                        end
+                        else begin
                             if (ms_ones > 0) 
                                 ms_ones <= ms_ones - 1;
                             else begin
@@ -339,8 +345,10 @@ module stopwatch_ctrl(
 
                 ST_LAP_VIEW: begin
                     if (btn[1]) begin
-                        if (view_idx < lap_ptr) view_idx <= view_idx + 1;
-                        else view_idx <= 0;
+                        if (view_idx + 1 < lap_ptr)
+                            view_idx <= view_idx + 1;
+                        else
+                            view_idx <= 0;
                     end
                     if (btn[3]) state <= ST_STOPPED;
                 end
@@ -374,7 +382,7 @@ module seg_driver(
     input  wire [3:0] min_tens, min_ones,
     input  wire [3:0] sec_tens, sec_ones,
     input  wire [3:0] ms_tens,  ms_ones,
-    input  wire [1:0] lap_idx,
+    input  wire [2:0] lap_idx,
     input  wire [2:0] state,
     output reg  [7:0] seg_cs,
     output reg  [7:0] seg_data_0,
@@ -426,7 +434,7 @@ module seg_driver(
                   (state == ST_COUNTDOWN) ? 4'hD :
                   (state == ST_RUNNING)   ? 4'hA :
                                             4'hF;
-        disp[6] = {2'b0, lap_idx};
+        disp[6] = lap_idx;
         disp[5] = min_tens;  disp[4] = min_ones;
         disp[3] = sec_tens;  disp[2] = sec_ones;
         disp[1] = ms_tens;   disp[0] = ms_ones;
